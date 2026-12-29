@@ -1,0 +1,15 @@
+import * as authService from "../services/authService.js";
+
+export function getListenerQuiz(req, res) {
+  res.status(200).json(authService.getPublicListenerQuiz());
+}
+
+export async function postListenerQuiz(req, res, next) {
+  try {
+    const { answers } = req.body || {};
+    const result = await authService.submitListenerQuiz(req.userId, answers);
+    res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+}

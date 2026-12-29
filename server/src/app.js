@@ -1,6 +1,8 @@
 import express from "express";
 import cors from "cors";
 import { getDbStatus } from "./config/db.js";
+import authRoutes from "./routes/authRoutes.js";
+import userRoutes from "./routes/userRoutes.js";
 
 const app = express();
 
@@ -23,21 +25,36 @@ app.get("/api/health", (req, res) => {
   });
 });
 
+
+app.use("/api/auth", authRoutes);
+app.use("/api/users", userRoutes);
+
+
 app.use((req, res) => {
   res.status(404).json({
     error: `Route not found: ${req.method} ${req.originalUrl}`,
   });
 });
 
+
 app.use((err, req, res, next) => {
   console.error("Unhandled error:", err.message);
+
+  if (err.name === "ValidationError") {
+    return res.status(400).json({ error: err.message });
+  }
+  if (err.code === 11000) {
+    return res.status(409).json({ error: "Duplicate resource conflict." });
+  }
+
   const statusCode = err.statusCode || 500;
   res.status(statusCode).json({
     error:
-      process.env.NODE_ENV === "production"
+      process.env.NODE_ENV === "production" && statusCode === 500
         ? "Internal server error"
         : err.message,
   });
 });
+
 
 export default app;
