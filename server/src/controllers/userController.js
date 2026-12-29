@@ -13,3 +13,12 @@ export async function postListenerQuiz(req, res, next) {
     next(err);
   }
 }
+export async function patchLiveMode(req, res, next) {
+  try {
+    const { liveMode } = req.body || {};
+    const result = await authService.updateLiveMode(req.userId, liveMode);
+    res.status(200).json(result);
+  } catch (err) {
+    next(err);
+  }
+}

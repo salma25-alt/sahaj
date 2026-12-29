@@ -46,3 +46,16 @@ export async function markListenerQuizPassed(userId) {
   }
   return user;
 }
+export function setUserLiveMode(userId, liveMode) {
+  return User.findByIdAndUpdate(
+    userId,
+    {
+      $set: {
+        liveMode,
+        isOnline: liveMode !== "offline",
+        lastSeenAt: new Date(),
+      },
+    },
+    { returnDocument: "after" }
+  );
+}

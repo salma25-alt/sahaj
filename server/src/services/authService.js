@@ -296,3 +296,34 @@ export async function submitListenerQuiz(userId, answers) {
     listenerQuizPassedAt: updatedUser.listenerQuizPassedAt,
   };
 }
+export async function updateLiveMode(userId, liveMode) {
+  if (!["need_support", "ready_to_listen", "offline"].includes(liveMode)) {
+    throw httpError(
+      400,
+      "liveMode must be need_support, ready_to_listen, or offline."
+    );
+  }
+
+  const user = await userRepo.findUserById(userId);
+  if (!user) {
+    throw httpError(404, "User not found.");
+  }
+
+  if (liveMode === "ready_to_listen") {
+    if (!user.listenerQuizPassedAt) {
+      throw httpError(
+        403,
+        "Please pass the 3-question Listener Quiz before going live as a listener."
+      );
+    }
+    if (user.cooldownUntil && user.cooldownUntil > new Date()) {
+      throw httpError(
+        403,
+        "Your listener mode is temporarily on cooldown. You can still seek support."
+      );
+    }
+  }
+
+  const updated = await userRepo.setUserLiveMode(userId, liveMode);
+  return { user: toPublicUser(updated) };
+}

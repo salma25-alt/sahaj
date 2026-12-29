@@ -8,4 +8,6 @@ const router = Router();
 router.get("/listener-quiz", requireAuth, userController.getListenerQuiz);
 router.post("/listener-quiz/submit", requireAuth, userController.postListenerQuiz);
 
+router.patch("/live-mode", requireAuth, userController.patchLiveMode);
+
 export default router;

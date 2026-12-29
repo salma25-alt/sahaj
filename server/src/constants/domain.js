@@ -76,3 +76,22 @@ export const LISTENER_QUIZ = [
 ];
 
 export const QUIZ_PASS_SCORE = 3;
+export const EMOTIONS = [
+  "stressed",
+  "lonely",
+  "overwhelmed",
+  "frustrated",
+  "sad",
+  "anxious",
+  "calm",
+  "other",
+];
+
+export const INTENTS = ["vent", "advice", "relate"];
+
+export const INTENSITY_LEVELS = [1, 2, 3];
+
+export const HELPLINE_RESOURCES = [
+  { name: "Tele-MANAS (24x7 Support)", number: "14416" },
+  { name: "National Emergency", number: "112" },
+];
