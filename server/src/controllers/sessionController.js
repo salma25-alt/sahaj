@@ -1,3 +1,5 @@
+import * as lifecycleService from "../services/sessionLifecycleService.js";
+import { notifySessionEnded } from "../sockets/chatSocket.js";
 import * as aiWarmupService from "../services/aiWarmupService.js";
 import { getPeakHoursStatus } from "../services/peakHoursService.js";
 import * as matchService from "../services/matchService.js";
@@ -81,4 +83,54 @@ export async function cancel(req, res, next) {
   } catch (err) {
     next(err);
   }
+}
+
+export async function metrics(req, res, next) {
+  try {
+    res.status(200).json(await lifecycleService.getImpactStats());
+  } catch (err) { next(err); }
+}
+export async function endSession(req, res, next) {
+  try {
+    const result = await lifecycleService.endAndWipeSession({
+      sessionId: req.params.sessionId,
+      reason: req.body?.reason || "completed",
+      actorUserId: req.userId,
+      requireParticipant: true,
+    });
+    if (!result.alreadyEnded) notifySessionEnded(req.params.sessionId, result);
+    res.status(200).json(result);
+  } catch (err) { next(err); }
+}
+export async function feedback(req, res, next) {
+  try {
+    const result = await lifecycleService.submitStressFeedback({
+      sessionId: req.params.sessionId,
+      userId: req.userId,
+      stressAfter: req.body?.stressAfter,
+    });
+    res.status(200).json(result);
+  } catch (err) { next(err); }
+}
+export async function report(req, res, next) {
+  try {
+    const result = await lifecycleService.reportListener({
+      sessionId: req.params.sessionId,
+      reporterId: req.userId,
+      reasonCode: req.body?.reasonCode,
+      switchNow: req.body?.switchNow !== false,
+    });
+    if (result.endResult && !result.endResult.alreadyEnded) {
+      notifySessionEnded(req.params.sessionId, result.endResult);
+    }
+    res.status(200).json(result);
+  } catch (err) { next(err); }
+}
+export async function messageCount(req, res, next) {
+  try {
+    res.status(200).json(await lifecycleService.getSessionMessageCount({
+      sessionId: req.params.sessionId,
+      userId: req.userId,
+    }));
+  } catch (err) { next(err); }
 }

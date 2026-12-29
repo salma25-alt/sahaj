@@ -39,3 +39,9 @@ export function safeCompareHex(hexA, hexB) {
   if (bufA.length === 0 || bufA.length !== bufB.length) return false;
   return crypto.timingSafeEqual(bufA, bufB);
 }
+export function hashOpaqueId(rawId) {
+  return crypto
+    .createHmac("sha256", getPepper())
+    .update(`id:${String(rawId || "")}`)
+    .digest("hex");
+}

@@ -10,4 +10,6 @@ router.post("/listener-quiz/submit", requireAuth, userController.postListenerQui
 
 router.patch("/live-mode", requireAuth, userController.patchLiveMode);
 
+router.get("/listener-badge", requireAuth, userController.listenerBadge);
+
 export default router;
