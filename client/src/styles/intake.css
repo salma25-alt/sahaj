@@ -1,0 +1,124 @@
+.home-grid {
+  display: grid;
+  gap: 18px;
+}
+
+.welcome-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  background: linear-gradient(135deg, #FFFFFF 0%, #E7F0E4 100%);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 22px 24px;
+}
+
+.welcome-banner h1 {
+  margin: 0 0 4px;
+  font-size: 1.45rem;
+  color: var(--primary);
+}
+
+.stress-scale {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+}
+
+.stress-btn {
+  padding: 10px 6px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background-color: #FFFFFF;
+  color: var(--text-main);
+  cursor: pointer;
+  text-align: center;
+  font-weight: 600;
+  transition: all 0.16s ease;
+}
+
+.stress-btn span {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 400;
+  color: var(--text-soft);
+}
+
+.stress-btn.selected {
+  background-color: var(--primary);
+  border-color: var(--primary);
+  color: #FFFFFF;
+}
+
+.stress-btn.selected span {
+  color: #DCE8D8;
+}
+
+.context-card-box {
+  background-color: var(--bg-page);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 18px;
+  margin: 14px 0;
+}
+
+.tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.meta-tag {
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background-color: var(--bg-soft);
+  color: var(--primary);
+}
+
+.action-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
+.quiz-item {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  background-color: #FBFCFA;
+}
+
+.quiz-item h4 {
+  margin: 0 0 12px;
+  color: var(--primary);
+  font-size: 0.96rem;
+}
+
+.quiz-options {
+  display: grid;
+  gap: 8px;
+}
+
+.quiz-option {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background-color: #FFFFFF;
+  cursor: pointer;
+  font-size: 0.9rem;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.quiz-option.selected {
+  border-color: var(--primary);
+  background-color: var(--bg-soft);
+}
