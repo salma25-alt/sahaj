@@ -8,9 +8,21 @@ import sessionRoutes from "./routes/sessionRoutes.js";
 
 const app = express();
 
+const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+
 app.use(
   cors({
-    origin: process.env.CLIENT_URL || "http://localhost:5173",
+    origin(origin, cb) {
+      if (!origin) return cb(null, true);
+      const isAllowed =
+        allowedOrigins.includes(origin) ||
+        /^https:\/\/[a-z0-9-]+-salma25-alt\.vercel\.app$/i.test(origin) ||
+        /^https:\/\/sahaj-[a-z0-9-]+\.vercel\.app$/i.test(origin);
+      return cb(null, isAllowed);
+    },
   })
 );
 
