@@ -1,34 +1,35 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import AvatarSvg from "../components/AvatarSvg.jsx";
+import BreathingPebble from "../components/BreathingPebble.jsx";
 import HelplineModal from "../components/HelplineModal.jsx";
+import ReviewModal from "../components/ReviewModal.jsx";
 import { REPORT_REASONS, TOPIC_LABEL_MAP } from "../constants/domain.js";
 import { useAuth } from "../context/AuthContext.jsx";
 import { apiRequest } from "../services/api.js";
 import { createChatSocket } from "../services/socket.js";
 
-function formatRemaining(expiresAt, nowMs) {
-  if (!expiresAt) return "--:--";
-  const diffSec = Math.max(0, Math.floor((new Date(expiresAt).getTime() - nowMs) / 1000));
-  const mins = String(Math.floor(diffSec / 60)).padStart(2, "0");
-  const secs = String(diffSec % 60).padStart(2, "0");
-  return `${mins}:${secs}`;
+function formatAlias(raw) {
+  const s = String(raw || "Peer").trim();
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : "Peer";
 }
 
 export default function ChatPage() {
   const { sessionId } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const myId = user?.id || user?._id || "";
 
   const socketRef = useRef(null);
   const typingTimeoutRef = useRef(null);
   const bottomRef = useRef(null);
 
   const [role, setRole] = useState("seeker");
+  const [partner, setPartner] = useState(null);
   const [card, setCard] = useState(null);
   const [messages, setMessages] = useState([]);
-  const [expiresAt, setExpiresAt] = useState(null);
-  const [extendedOnce, setExtendedOnce] = useState(false);
-  const [nowMs, setNowMs] = useState(Date.now());
+  const [myReview, setMyReview] = useState(null);
+  const [showCalm, setShowCalm] = useState(false);
 
   const [input, setInput] = useState("");
   const [hint, setHint] = useState("");
@@ -36,13 +37,11 @@ export default function ChatPage() {
   const [amberNote, setAmberNote] = useState("");
   const [partnerTyping, setPartnerTyping] = useState("");
   const [icebreakerReady, setIcebreakerReady] = useState(false);
-  const [showExtensionBtn, setShowExtensionBtn] = useState(false);
-  const [extensionWaiting, setExtensionWaiting] = useState(false);
 
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState("unsolicited_advice");
-  const [endedData, setEndedData] = useState(null);
-  const [dbCount, setDbCount] = useState(null);
+  const [pausedData, setPausedData] = useState(null);
   const [redData, setRedData] = useState(null);
 
   const [stressAfter, setStressAfter] = useState(2);
@@ -50,50 +49,38 @@ export default function ChatPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    const id = setInterval(() => setNowMs(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, []);
-
-  useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, partnerTyping]);
+
+  useEffect(() => {
+    apiRequest(`/sessions/${sessionId}/review`)
+      .then((res) => setMyReview(res.review || null))
+      .catch(() => {});
+
+    apiRequest(`/sessions/${sessionId}/messages`)
+      .then((res) => {
+        if (res.session?.partner) setPartner(res.session.partner);
+        if (res.session?.role) setRole(res.session.role);
+        if (res.session?.sharedContextCard) setCard(res.session.sharedContextCard);
+        if (res.session?.myReview) setMyReview(res.session.myReview);
+        if (Array.isArray(res.messages)) setMessages(res.messages);
+      })
+      .catch(() => {});
+  }, [sessionId]);
 
   useEffect(() => {
     const socket = createChatSocket();
     socketRef.current = socket;
 
-    const loadDbProof = () => {
-      apiRequest(`/sessions/${sessionId}/messages/count`)
-        .then((res) => setDbCount(res.rawMessagesInDb))
-        .catch(() => {});
-    };
-
     socket.on("connect", () => {
-      socket.emit("session:join", { sessionId }, async (ack) => {
+      socket.emit("session:join", { sessionId }, (ack) => {
         if (!ack?.ok) {
-          try {
-            const { session } = await apiRequest(`/sessions/${sessionId}`);
-            setRole(session.role);
-            setCard(session.sharedContextCard);
-            if (session.status === "ended") {
-              setEndedData({
-                groundingMessage:
-                  "Aaj khul kar baat karne ke liye shukriya — ek minute pause lo, gehri saans lo, ya paani piyo.",
-                wipedCount: 0,
-              });
-              loadDbProof();
-              return;
-            }
-          } catch {
-            // Fall through to error notice
-          }
-          setHint(ack?.error || "Unable to join active chat.");
+          setHint(ack?.error || "Unable to open chat.");
           return;
         }
         setRole(ack.role);
+        if (ack.partner) setPartner(ack.partner);
         setCard(ack.sharedContextCard);
-        setExpiresAt(ack.expiresAt);
-        setExtendedOnce(Boolean(ack.extendedOnce));
         setMessages(ack.messages || []);
       });
     });
@@ -102,71 +89,30 @@ export default function ChatPage() {
       setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
       setIcebreakerReady(false);
     });
-
     socket.on("chat:message_retracted", ({ messageIds }) => {
       const idSet = new Set(messageIds || []);
       setMessages((prev) =>
         prev.map((m) =>
-          idSet.has(m.id)
-            ? { ...m, retracted: true, text: "[Message removed by safety check]" }
-            : m
+          idSet.has(m.id) ? { ...m, retracted: true, text: "[Message removed for safety]" } : m
         )
       );
-      setNotice("A message was retracted by our background safety check.");
+      setNotice("A message was removed by the safety check.");
     });
-
-    socket.on("partner:typing", ({ alias, isTyping }) => {
-      setPartnerTyping(isTyping ? `${alias} is typing` : "");
-    });
-
+    socket.on("partner:typing", ({ alias, isTyping }) =>
+      setPartnerTyping(isTyping ? `${alias} is typing` : "")
+    );
     socket.on("chat:icebreaker_available", () => setIcebreakerReady(true));
-
     socket.on("chat:icebreaker", ({ prompt }) => {
       setIcebreakerReady(false);
       setMessages((prev) => [
         ...prev,
-        { id: `ice-${Date.now()}`, system: true, text: `Icebreaker: ${prompt}` },
+        { id: `ice-${Date.now()}`, system: true, text: `Gentle prompt: ${prompt}` },
       ]);
     });
-
-    socket.on("session:soft_warning", ({ message }) => {
-      setNotice(message);
-    });
-
-    socket.on("session:extension_offer", ({ message }) => {
-      setNotice(message);
-      setShowExtensionBtn(true);
-    });
-
-    socket.on("session:extension_requested", ({ message }) => {
-      setNotice(message);
-      setShowExtensionBtn(true);
-    });
-
-    socket.on("session:extended", ({ expiresAt: nextExpiry }) => {
-      setExpiresAt(nextExpiry);
-      setExtendedOnce(true);
-      setShowExtensionBtn(false);
-      setExtensionWaiting(false);
-      setNotice("+10 minutes added — mutual agreement confirmed.");
-    });
-
-    socket.on("safety:amber", ({ prompt }) => {
-      setAmberNote(`${prompt} (Tele-MANAS: 14416)`);
-    });
-
+    socket.on("safety:amber", ({ prompt }) => setAmberNote(`${prompt} (Tele-MANAS: 14416)`));
     socket.on("safety:escalated", (payload) => {
       setRedData(payload);
-      setEndedData({
-        groundingMessage: payload.message,
-        wipedCount: payload.wipedCount ?? 0,
-      });
-      loadDbProof();
-    });
-
-    socket.on("session:ended", (payload) => {
-      setEndedData(payload);
-      loadDbProof();
+      setPausedData({ groundingMessage: payload.message });
     });
 
     return () => {
@@ -191,7 +137,11 @@ export default function ChatPage() {
     setHint("");
     socketRef.current.emit("chat:message", { sessionId, text: clean }, (ack) => {
       if (ack?.blocked) {
-        setHint(ack.userHint || "Message blocked for safety.");
+        setHint(ack.userHint || "Blocked for your privacy.");
+        return;
+      }
+      if (!ack?.ok && ack?.error) {
+        setHint(ack.error);
         return;
       }
       if (ack?.ok) {
@@ -202,31 +152,17 @@ export default function ChatPage() {
   }
 
   function requestIcebreaker() {
-    socketRef.current?.emit("chat:request_icebreaker", { sessionId }, () => {
-      setIcebreakerReady(false);
-    });
+    socketRef.current?.emit("chat:request_icebreaker", { sessionId }, () =>
+      setIcebreakerReady(false)
+    );
   }
 
-  function requestExtension() {
-    socketRef.current?.emit("session:request_extension", { sessionId }, (ack) => {
-      if (ack?.waitingForPartner) {
-        setExtensionWaiting(true);
-        setNotice("Waiting for partner to confirm +10 min.");
-      } else if (!ack?.ok && ack?.error) {
-        setHint(ack.error);
-      }
-    });
-  }
-
-  function endSession() {
+  function pauseSession() {
     setBusy(true);
     socketRef.current?.emit("session:end", { sessionId }, (ack) => {
       setBusy(false);
       if (ack?.ok) {
-        setEndedData(ack);
-        apiRequest(`/sessions/${sessionId}/messages/count`)
-          .then((res) => setDbCount(res.rawMessagesInDb))
-          .catch(() => {});
+        setPausedData(ack);
       }
     });
   }
@@ -235,17 +171,12 @@ export default function ChatPage() {
     e.preventDefault();
     setBusy(true);
     try {
-      const res = await apiRequest(`/sessions/${sessionId}/report`, {
+      await apiRequest(`/sessions/${sessionId}/report`, {
         method: "POST",
-        body: { reasonCode: reportReason, switchNow: true },
+        body: { reasonCode: reportReason, switchNow: false },
       });
       setReportOpen(false);
-      if (res.endResult) {
-        setEndedData(res.endResult);
-      }
-      apiRequest(`/sessions/${sessionId}/messages/count`)
-        .then((c) => setDbCount(c.rawMessagesInDb))
-        .catch(() => {});
+      setNotice("Report logged for safety moderation.");
     } catch (err) {
       setHint(err.message);
       setReportOpen(false);
@@ -270,62 +201,74 @@ export default function ChatPage() {
     }
   }
 
-  const remainingMs = expiresAt ? new Date(expiresAt).getTime() - nowMs : 999999;
+  const partnerName = formatAlias(partner?.alias || (role === "seeker" ? "Peer Listener" : "Fellow Student"));
 
-  if (endedData) {
+  if (pausedData) {
     return (
-      <div className="home-grid">
-        <div className="card">
-          <h2 style={{ marginTop: 0, color: "var(--primary)" }}>Session Ended & Wiped</h2>
-          <p>{endedData.groundingMessage}</p>
-          <div className="alert alert-success">
-            Ephemeral Privacy Proof: <strong>{dbCount !== null ? dbCount : 0}</strong> raw messages remain in DB
-            {typeof endedData.wipedCount === "number" ? ` (${endedData.wipedCount} wiped on close).` : "."}
-          </div>
-
-          {role === "seeker" && !feedbackResult && (
-            <form className="form-grid" onSubmit={handleFeedback}>
-              <div>
-                <label className="field-label">Ab stress level kitna hai? ({stressAfter}/5)</label>
-                <div className="stress-scale">
-                  {[1, 2, 3, 4, 5].map((num) => (
-                    <button
-                      key={num}
-                      type="button"
-                      className={`stress-btn ${stressAfter === num ? "selected" : ""}`}
-                      onClick={() => setStressAfter(num)}
-                    >
-                      {num}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <button type="submit" className="btn btn-primary" disabled={busy}>
-                Save Quick Check-Out
-              </button>
-            </form>
-          )}
-
-          {feedbackResult && (
-            <div className="context-card-box">
-              <strong>Distress Delta: </strong>
-              {feedbackResult.stressBefore} → {feedbackResult.stressAfter} (change: {feedbackResult.stressDelta >= 0 ? `-${feedbackResult.stressDelta}` : `+${Math.abs(feedbackResult.stressDelta)}`})
-              {feedbackResult.softListenerNudge && (
-                <p className="muted" style={{ marginBottom: 0 }}>{feedbackResult.softListenerNudge}</p>
-              )}
-            </div>
-          )}
-
-          <div className="action-row">
-            <button type="button" className="btn btn-soft" onClick={() => navigate(role === "listener" ? "/listener" : "/home")}>
-              {role === "listener" ? "Back to Listener Hub" : "Back to Check-In"}
-            </button>
-            <button type="button" className="btn btn-outline" onClick={() => navigate("/metrics")}>
-              View Impact Metrics
-            </button>
+      <div className="messenger-wrap">
+        <div className="pulse-banner">
+          <div>
+            <span className="section-tag">Saved in Your Chats</span>
+            <h1>Take a gentle breath</h1>
+            <p className="muted" style={{ margin: 0 }}>
+              {pausedData.groundingMessage} Poori chat history safe hai — aap jab chaaho tab Chats se continue kar sakte ho.
+            </p>
           </div>
         </div>
 
+        <div className="card">
+          {role === "seeker" && !feedbackResult && (
+            <form className="form-grid" onSubmit={handleFeedback} style={{ marginBottom: 16 }}>
+              <label className="field-label">
+                How are you feeling after talking? ({stressAfter}/5)
+              </label>
+              <div className="mood-row">
+                {["😌", "🙂", "😕", "😣", "😫"].map((emoji, idx) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    className={`mood-btn ${stressAfter === idx + 1 ? "selected" : ""}`}
+                    onClick={() => setStressAfter(idx + 1)}
+                  >
+                    <span className="mood-emoji">{emoji}</span>
+                    <span className="mood-label">{idx + 1}/5</span>
+                  </button>
+                ))}
+              </div>
+              <button type="submit" className="btn btn-primary" disabled={busy}>
+                Save Mood Check-Out
+              </button>
+            </form>
+          )}
+          {feedbackResult && (
+            <div className="alert alert-success" style={{ marginBottom: 14 }}>
+              Mood check-out saved: {feedbackResult.stressBefore} → {feedbackResult.stressAfter}
+            </div>
+          )}
+
+          <div className="action-row" style={{ flexWrap: "wrap" }}>
+            <button type="button" className="btn btn-primary" onClick={() => setReviewOpen(true)}>
+              ★ {myReview ? "Edit Your Review" : `Review ${partnerName}`}
+            </button>
+            <button type="button" className="btn btn-outline" onClick={() => navigate(`/chats?open=${sessionId}`)}>
+              Continue This Chat
+            </button>
+            {partner?.id && (
+              <Link to={`/peer/${partner.id}`} className="btn btn-outline">
+                View {partnerName}
+              </Link>
+            )}
+          </div>
+        </div>
+
+        <ReviewModal
+          open={reviewOpen}
+          sessionId={sessionId}
+          partnerAlias={partnerName}
+          initialReview={myReview}
+          onClose={() => setReviewOpen(false)}
+          onSaved={(rev) => setMyReview(rev)}
+        />
         <HelplineModal
           tier={redData ? "red" : null}
           message={redData?.message}
@@ -337,129 +280,151 @@ export default function ChatPage() {
   }
 
   return (
-    <div className="chat-shell">
-      <div className="chat-header">
-        <div>
-          <strong style={{ color: "var(--primary)" }}>
-            Anonymous Peer Chat ({role})
-          </strong>
-          {card && (
-            <div className="tag-row" style={{ marginTop: 6, marginBottom: 0 }}>
-              {card.topic && <span className="meta-tag">{TOPIC_LABEL_MAP[card.topic] || card.topic}</span>}
-              {card.intent && <span className="meta-tag">{card.intent}</span>}
-              {card.language && <span className="meta-tag">{card.language}</span>}
-              {card.safeSummary && <span className="muted">{card.safeSummary}</span>}
-            </div>
-          )}
-        </div>
-
-        <div className="action-row" style={{ marginTop: 0 }}>
-          <span className={`timer-pill ${remainingMs < 5 * 60 * 1000 ? "low" : ""}`}>
-            {formatRemaining(expiresAt, nowMs)}
-          </span>
-          {!extendedOnce && (showExtensionBtn || remainingMs < 5 * 60 * 1000) && (
-            <button
-              type="button"
-              className="btn btn-soft btn-sm"
-              disabled={extensionWaiting}
-              onClick={requestExtension}
-            >
-              {extensionWaiting ? "Waiting..." : "+10 min?"}
-            </button>
-          )}
-          {role === "seeker" && (
-            <button type="button" className="btn btn-outline btn-sm" onClick={() => setReportOpen(true)}>
-              Report / Switch
-            </button>
-          )}
-          <button type="button" className="btn btn-danger btn-sm" onClick={endSession} disabled={busy}>
-            End & Wipe
-          </button>
-        </div>
-      </div>
-
+    <div className="messenger-wrap">
       {notice && <div className="alert alert-success">{notice}</div>}
       {amberNote && <div className="alert alert-amber">{amberNote}</div>}
       {hint && <div className="alert alert-error">{hint}</div>}
 
-      <div className="messages-box">
-        {messages.map((msg) => {
-          if (msg.system) {
-            return (
-              <div key={msg.id} className="msg-row system">
-                <div className="msg-bubble">{msg.text}</div>
-              </div>
-            );
-          }
-          const isMine = msg.senderAlias === user?.anonymousAlias;
-          return (
-            <div key={msg.id} className={`msg-row ${isMine ? "mine" : "partner"}`}>
-              <span className="msg-meta">{isMine ? "You" : msg.senderAlias}</span>
-              <div className={`msg-bubble ${msg.retracted ? "retracted" : ""}`}>
-                {msg.text}
-              </div>
-            </div>
-          );
-        })}
+      <div className="messenger-card">
+        <div className="messenger-head">
+          <div className="peer-meta">
+            {partner?.id ? (
+              <Link
+                to={`/peer/${partner.id}`}
+                style={{ display: "inline-flex", alignItems: "center", gap: 10, color: "inherit", textDecoration: "none" }}
+                title="View profile & reviews"
+              >
+                <AvatarSvg avatarId={partner.avatarId} size={40} />
+                <div>
+                  <strong>{partnerName}</strong>
+                  <small>● Saved · No time limit · View profile</small>
+                </div>
+              </Link>
+            ) : (
+              <>
+                <span className="avatar-circle md soft">{role === "seeker" ? "L" : "P"}</span>
+                <div>
+                  <strong>{partnerName}</strong>
+                  <small>● Anonymous room · No time limit</small>
+                </div>
+              </>
+            )}
+          </div>
 
-        {partnerTyping && (
-          <div className="typing-indicator">
-            <span>{partnerTyping}</span>
-            <span className="dot" />
-            <span className="dot" />
-            <span className="dot" />
+          <div className="action-row" style={{ flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="btn btn-soft btn-sm"
+              onClick={() => setReviewOpen(true)}
+            >
+              ★ {myReview ? `${myReview.rating}/5 Edit` : "Review"}
+            </button>
+            <button type="button" className="btn btn-soft btn-sm" onClick={() => setShowCalm((v) => !v)}>
+              {showCalm ? "Hide Tools" : "Calm Tools"}
+            </button>
+            <Link to={`/chats?open=${sessionId}`} className="btn btn-outline btn-sm">
+              Inbox
+            </Link>
+            <button type="button" className="btn btn-danger btn-sm" onClick={pauseSession} disabled={busy}>
+              Save &amp; Pause
+            </button>
+          </div>
+        </div>
+
+        {showCalm && (
+          <div className="calm-drawer">
+            <BreathingPebble />
+            <div className="calm-widget">
+              <strong style={{ fontSize: "0.84rem" }}>Shared Context</strong>
+              {card ? (
+                <>
+                  <div className="tag-row">
+                    {card.topic && <span className="meta-tag">{TOPIC_LABEL_MAP[card.topic] || card.topic}</span>}
+                    {card.intent && <span className="meta-tag">{card.intent}</span>}
+                  </div>
+                  <p className="muted" style={{ margin: "4px 0 10px", fontSize: "0.82rem" }}>
+                    {card.safeSummary || "Started fresh — no summary shared."}
+                  </p>
+                </>
+              ) : (
+                <p className="muted" style={{ fontSize: "0.82rem" }}>Fresh anonymous room.</p>
+              )}
+              {role === "seeker" && (
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => setReportOpen(true)}>
+                  Report Peer
+                </button>
+              )}
+            </div>
           </div>
         )}
-        <div ref={bottomRef} />
+
+        <div className="messages-box">
+          {messages.map((msg) => {
+            if (msg.system) {
+              return <div key={msg.id} className="msg-row system"><div className="msg-bubble">{msg.text}</div></div>;
+            }
+            const isMine = msg.senderId
+              ? msg.senderId === myId
+              : msg.senderAlias === user?.anonymousAlias;
+            return (
+              <div key={msg.id} className={`msg-row ${isMine ? "mine" : "partner"}`}>
+                <span className="msg-meta">{isMine ? "You" : msg.senderAlias}</span>
+                <div className={`msg-bubble ${msg.retracted ? "retracted" : ""}`}>{msg.text}</div>
+              </div>
+            );
+          })}
+          {partnerTyping && (
+            <div className="typing-indicator">
+              <span>{partnerTyping}</span><span className="dot" /><span className="dot" /><span className="dot" />
+            </div>
+          )}
+          <div ref={bottomRef} />
+        </div>
+
+        <form className="composer-bar" onSubmit={handleSend}>
+          <button
+            type="button"
+            className={`btn btn-sm ${icebreakerReady ? "btn-primary" : "btn-soft"}`}
+            title="Suggest a gentle icebreaker"
+            onClick={requestIcebreaker}
+          >
+            💡
+          </button>
+          <input
+            className="input"
+            maxLength={500}
+            placeholder="Write gently (no phone numbers or socials)..."
+            value={input}
+            onChange={(e) => handleTypingChange(e.target.value)}
+          />
+          <button type="submit" className="btn btn-primary btn-sm" disabled={!input.trim()}>
+            Send
+          </button>
+        </form>
       </div>
 
-      <div className="action-row" style={{ marginTop: 0, justifyContent: "space-between", alignItems: "center" }}>
-        <button type="button" className="btn btn-soft btn-sm" onClick={requestIcebreaker}>
-          {icebreakerReady ? "Icebreaker chahiye? (Tap)" : "Need an icebreaker?"}
-        </button>
-        <span className="muted" style={{ fontSize: "0.78rem" }}>
-          PII / phone numbers / socials are blocked automatically
-        </span>
-      </div>
-
-      <form className="composer-form" onSubmit={handleSend}>
-        <input
-          className="input"
-          maxLength={500}
-          placeholder="Type respectfully in Hinglish or English..."
-          value={input}
-          onChange={(e) => handleTypingChange(e.target.value)}
-        />
-        <button type="submit" className="btn btn-primary" disabled={!input.trim()}>
-          Send
-        </button>
-      </form>
+      <ReviewModal
+        open={reviewOpen}
+        sessionId={sessionId}
+        partnerAlias={partnerName}
+        initialReview={myReview}
+        onClose={() => setReviewOpen(false)}
+        onSaved={(rev) => setMyReview(rev)}
+      />
 
       {reportOpen && (
         <div className="modal-backdrop" role="dialog" aria-modal="true">
           <form className="modal-card form-grid" onSubmit={handleReportSubmit}>
-            <h3 style={{ margin: 0, color: "var(--primary)" }}>Report & Switch Listener</h3>
+            <h3 style={{ margin: 0 }}>Report Peer</h3>
             <p className="muted" style={{ margin: 0 }}>
-              This ends & wipes this chat immediately and safely logs the concern.
+              Logs this concern for safety moderation while keeping your chat history intact.
             </p>
-            <select
-              className="select"
-              value={reportReason}
-              onChange={(e) => setReportReason(e.target.value)}
-            >
-              {REPORT_REASONS.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.label}
-                </option>
-              ))}
+            <select className="select" value={reportReason} onChange={(e) => setReportReason(e.target.value)}>
+              {REPORT_REASONS.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
             </select>
-            <div className="action-row" style={{ marginTop: 0 }}>
-              <button type="submit" className="btn btn-danger" disabled={busy}>
-                Report & End Chat
-              </button>
-              <button type="button" className="btn btn-outline" onClick={() => setReportOpen(false)}>
-                Cancel
-              </button>
+            <div className="action-row">
+              <button type="submit" className="btn btn-danger" disabled={busy}>Submit Report</button>
+              <button type="button" className="btn btn-outline" onClick={() => setReportOpen(false)}>Cancel</button>
             </div>
           </form>
         </div>

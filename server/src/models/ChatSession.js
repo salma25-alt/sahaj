@@ -41,7 +41,7 @@ const chatSessionSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "IntakeCheck",
       required: true,
-      unique: true,
+      index: true,
     },
     mode: {
       type: String,
@@ -63,6 +63,7 @@ const chatSessionSchema = new mongoose.Schema(
     intensity: { type: Number, enum: INTENSITY_LEVELS, required: true },
     stressBefore: { type: Number, min: 1, max: 5, required: true },
     stressAfter: { type: Number, min: 1, max: 5, default: null },
+    listenerRating: { type: Number, min: 1, max: 5, default: null },
     draftContextCard: { type: contextCardSchema, default: null },
     sharedContextCard: { type: contextCardSchema, default: null },
     consentDecisionAt: { type: Date, default: null },
@@ -92,6 +93,8 @@ const chatSessionSchema = new mongoose.Schema(
       ],
       default: null,
     },
+    seekerLastReadAt: { type: Date, default: null },
+    listenerLastReadAt: { type: Date, default: null },
     messagesWipedAt: { type: Date, default: null },
   },
   { timestamps: true }

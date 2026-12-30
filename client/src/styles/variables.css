@@ -1,27 +1,106 @@
-:root {
-  --bg-page: #F3F6F0;
-  --bg-soft: #DCE8D8;
+:root,
+[data-theme="sky"] {
+  --bg-page: #F5F9FB;
+  --bg-sky: #EBF5F9;
+  --bg-mint: #E8F6F4;
+  --bg-peach: #FFF3EC;
   --bg-surface: #FFFFFF;
-  --bg-muted: #ECF2E9;
-  --accent: #789B78;
-  --accent-hover: #648764;
+  --bg-subtle: #F1F6F8;
+  --primary: #1F7A94;
+  --primary-hover: #176177;
+  --primary-soft: #E3F2F7;
+  --teal: #2A968E;
+  --text-main: #1E333C;
+  --text-soft: #5D747E;
+  --border: #DFEAEE;
+  --border-strong: #C2D8E0;
+  --grad-a: rgba(214, 240, 247, 0.75);
+  --grad-b: rgba(255, 236, 224, 0.55);
+  --amber-bg: #FFF8E8;
+  --amber-border: #EDD087;
+  --amber-text: #7A5300;
+  --red-bg: #FEF1F1;
+  --red-border: #EBBABA;
+  --red-text: #8B2B2B;
+  --radius-sm: 12px;
+  --radius-md: 18px;
+  --radius-lg: 24px;
+  --radius-pill: 999px;
+  --shadow-soft: 0 8px 28px rgba(31, 122, 148, 0.06);
+  --shadow-card: 0 14px 36px rgba(31, 122, 148, 0.08);
+  --font-display: "Nunito", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+}
+
+[data-theme="sage"] {
+  --bg-page: #F3F6F0;
+  --bg-sky: #E8F0E4;
+  --bg-mint: #DCE8D8;
+  --bg-peach: #F6F1E6;
+  --bg-subtle: #ECF2E9;
   --primary: #244B3C;
-  --primary-hover: #1B3A2E;
-  --text-main: #1F3328;
-  --text-soft: #566A5B;
+  --primary-hover: #1A382D;
+  --primary-soft: #DCE8D8;
+  --teal: #587F5C;
+  --text-main: #1E3228;
+  --text-soft: #576B5C;
   --border: #D2DFCE;
-  --border-strong: #B6CAB1;
-  --amber-bg: #FFF7E6;
-  --amber-border: #E8C97E;
-  --amber-text: #7A5200;
-  --red-bg: #FDF2F2;
-  --red-border: #E6B3B3;
-  --red-text: #7D2626;
-  --radius-sm: 10px;
-  --radius-md: 16px;
-  --radius-lg: 22px;
-  --shadow-soft: 0 10px 28px rgba(36, 75, 60, 0.06);
-  --shadow-hover: 0 14px 32px rgba(36, 75, 60, 0.1);
+  --border-strong: #B4C8AE;
+  --grad-a: rgba(220, 232, 216, 0.8);
+  --grad-b: rgba(243, 246, 240, 0.7);
+  --shadow-soft: 0 8px 28px rgba(36, 75, 60, 0.06);
+  --shadow-card: 0 14px 36px rgba(36, 75, 60, 0.09);
+}
+
+[data-theme="peach"] {
+  --bg-page: #FCF7F3;
+  --bg-sky: #F9EAE2;
+  --bg-mint: #F6EDE6;
+  --bg-peach: #FDE9DC;
+  --bg-subtle: #F7EFEA;
+  --primary: #B45E46;
+  --primary-hover: #964B36;
+  --primary-soft: #F9E6DC;
+  --teal: #C97D5D;
+  --text-main: #3A2924;
+  --text-soft: #7B6259;
+  --border: #EBDAD1;
+  --border-strong: #D9BDB0;
+  --grad-a: rgba(252, 224, 208, 0.7);
+  --grad-b: rgba(247, 236, 222, 0.7);
+  --shadow-soft: 0 8px 28px rgba(180, 94, 70, 0.06);
+  --shadow-card: 0 14px 36px rgba(180, 94, 70, 0.09);
+}
+
+[data-theme="lavender"] {
+  --bg-page: #F6F5FB;
+  --bg-sky: #ECEAF7;
+  --bg-mint: #E8F2F1;
+  --bg-peach: #F6EDF4;
+  --bg-subtle: #EFEFF8;
+  --primary: #594A94;
+  --primary-hover: #463978;
+  --primary-soft: #EAE7F7;
+  --teal: #796AB4;
+  --text-main: #27223B;
+  --text-soft: #65607A;
+  --border: #DFDCEB;
+  --border-strong: #C6C0DD;
+  --grad-a: rgba(226, 221, 247, 0.72);
+  --grad-b: rgba(245, 229, 242, 0.55);
+  --shadow-soft: 0 8px 28px rgba(89, 74, 148, 0.06);
+  --shadow-card: 0 14px 36px rgba(89, 74, 148, 0.09);
+}
+
+[data-font="large"] {
+  font-size: 120%;
+}
+
+[data-motion="reduced"] *,
+[data-motion="reduced"] *::before,
+[data-motion="reduced"] *::after {
+  animation-duration: 0.001ms !important;
+  transition-duration: 0.001ms !important;
 }
 
 *,
@@ -30,13 +109,27 @@
   box-sizing: border-box;
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
 body {
   margin: 0;
-  font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  background-color: var(--bg-page);
+  font-family: var(--font-sans);
   color: var(--text-main);
-  line-height: 1.5;
+  line-height: 1.55;
+  background-color: var(--bg-page);
+  background-image:
+    radial-gradient(circle at 12% 0%, var(--grad-a), transparent 42%),
+    radial-gradient(circle at 90% 8%, var(--grad-b), transparent 38%);
+  background-attachment: fixed;
   -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4 {
+  font-family: var(--font-display);
+  letter-spacing: -0.015em;
+  color: var(--text-main);
 }
 
 button,

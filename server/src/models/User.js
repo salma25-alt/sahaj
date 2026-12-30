@@ -5,6 +5,21 @@ import {
   LANGUAGES,
 } from "../constants/domain.js";
 
+export const AVATAR_IDS = [
+  "minimal_default",
+  "tea_cup",
+  "calm_leaf",
+  "soft_cloud",
+  "crescent_moon",
+  "origami_boat",
+  "mountain_peak",
+  "lotus_bloom",
+  "rain_drop",
+  "warm_sun",
+  "pine_tree",
+  "paper_plane",
+];
+
 const userSchema = new mongoose.Schema(
   {
     emailHash: {
@@ -24,6 +39,17 @@ const userSchema = new mongoose.Schema(
       trim: true,
       minlength: 3,
       maxlength: 24,
+    },
+    avatarId: {
+      type: String,
+      enum: AVATAR_IDS,
+      default: "minimal_default",
+    },
+    bio: {
+      type: String,
+      trim: true,
+      maxlength: 120,
+      default: "",
     },
     isAdultConfirmed: {
       type: Boolean,
@@ -71,6 +97,18 @@ const userSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    ratingSum: {
+      type: Number,
+      default: 0,
+    },
+    ratingCount: {
+      type: Number,
+      default: 0,
+    },
+    ratingAvg: {
+      type: Number,
+      default: null,
+    },
     distinctFlaggedSessions: {
       type: Number,
       default: 0,
@@ -96,7 +134,6 @@ const userSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// Fast lookup index for Milestone 4's tiered matching
 userSchema.index({
   liveMode: 1,
   isOnline: 1,

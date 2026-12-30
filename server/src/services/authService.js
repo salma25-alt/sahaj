@@ -7,6 +7,7 @@ import {
   AGE_BRACKETS,
   LANGUAGES,
 } from "../constants/domain.js";
+import { User } from "../models/User.js";
 import {
   normalizeEmail,
   hashEmail,
@@ -54,6 +55,8 @@ function toPublicUser(user) {
   return {
     id: user._id.toString(),
     anonymousAlias: user.anonymousAlias,
+    avatarId: user.avatarId || "minimal_default",
+    bio: user.bio || "",
     preferredLanguage: user.preferredLanguage,
     ageBracket: user.ageBracket,
     canSupportTopics: user.canSupportTopics,
@@ -62,6 +65,11 @@ function toPublicUser(user) {
     completedListenerChats: user.completedListenerChats,
     isTrustedListener: user.isTrustedListener,
     verifiedListeningMinutes: user.verifiedListeningMinutes,
+    ratingAvg:
+      user.ratingCount > 0 && user.ratingAvg != null
+        ? Number(user.ratingAvg.toFixed(1))
+        : null,
+    ratingCount: user.ratingCount || 0,
     cooldownUntil: user.cooldownUntil,
     liveMode: user.liveMode,
   };
@@ -80,9 +88,6 @@ export async function requestEmailOtp(rawEmail) {
   }
 
   const emailHash = hashEmail(email);
-
-  // MVP UX choice: clear 409 error instead of making a student wait for an OTP
-  // (Trade-off: large public apps avoid confirming whether an email exists)
   const existingUser = await userRepo.existsUserByEmailHash(emailHash);
   if (existingUser) {
     throw httpError(409, "An account with this college email already exists.");
@@ -135,7 +140,6 @@ export async function verifyEmailOtp({ rawEmail, otp }) {
     );
   }
 
-  // Single-use OTP: delete immediately once verified
   await userRepo.deleteOtpByEmailHash(emailHash);
 
   const registrationToken = jwt.sign(
@@ -243,7 +247,7 @@ export async function loginUser({ rawEmail, password }) {
 }
 
 export async function getCurrentUser(userId) {
-  const user = await userRepo.findUserById(userId);
+  const user = await User.findById(userId);
   if (!user) {
     throw httpError(404, "User not found.");
   }
@@ -251,7 +255,6 @@ export async function getCurrentUser(userId) {
 }
 
 export function getPublicListenerQuiz() {
-  // Never leak correctOptionId to the client
   return {
     passScore: QUIZ_PASS_SCORE,
     questions: LISTENER_QUIZ.map(({ id, scenario, options }) => ({
@@ -296,6 +299,7 @@ export async function submitListenerQuiz(userId, answers) {
     listenerQuizPassedAt: updatedUser.listenerQuizPassedAt,
   };
 }
+
 export async function updateLiveMode(userId, liveMode) {
   if (!["need_support", "ready_to_listen", "offline"].includes(liveMode)) {
     throw httpError(
@@ -324,6 +328,7 @@ export async function updateLiveMode(userId, liveMode) {
     }
   }
 
-  const updated = await userRepo.setUserLiveMode(userId, liveMode);
-  return { user: toPublicUser(updated) };
+  await userRepo.setUserLiveMode(userId, liveMode);
+  const refreshed = await User.findById(userId);
+  return { user: toPublicUser(refreshed) };
 }

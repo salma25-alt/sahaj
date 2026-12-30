@@ -2,7 +2,15 @@ import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
 import { apiRequest } from "../services/api.js";
-import { downloadBadgeSvg } from "../utils/badgeSvg.js";
+import { downloadBadgeSvg, getBadgeProgress } from "../utils/badgeSvg.js";
+import "../styles/listener.css";
+
+const ACADEMY_TIPS = [
+  { title: "Reflect back", body: "Repeat the feeling gently: 'Sun kar lag raha hai kaafi pressure aa gaya hai.'" },
+  { title: "Validate first", body: "Jab tak advice na maange, solution mat do — bas presence rakho." },
+  { title: "Stay curious", body: "Chhote open questions poochho: 'Sabse zyada kis baat ne thaka diya?'" },
+  { title: "Keep boundaries", body: "Instagram/phone kabhi mat do. Serious crisis ho toh helpline 14416." },
+];
 
 export default function ListenerPage() {
   const { user, refreshMe } = useAuth();
@@ -21,7 +29,7 @@ export default function ListenerPage() {
       const data = await apiRequest("/users/listener-badge");
       setBadge(data);
     } catch {
-      // Ignore badge load error
+      // Ignore transient error
     }
   }, []);
 
@@ -35,27 +43,16 @@ export default function ListenerPage() {
   }, [user?.listenerQuizPassedAt, loadBadge]);
 
   useEffect(() => {
-    if (user?.liveMode !== "ready_to_listen") {
-      setWaitingSession(null);
-      return;
-    }
-
+    if (user?.liveMode !== "ready_to_listen") { setWaitingSession(null); return undefined; }
     const poll = () => {
       apiRequest("/sessions/current")
         .then(({ session }) => {
-          if (!session) {
-            setWaitingSession(null);
-            return;
-          }
-          if (session.status === "active") {
-            navigate(`/chat/${session.id}`);
-          } else if (session.status === "awaiting_card_consent") {
-            setWaitingSession(session);
-          }
+          if (!session) { setWaitingSession(null); return; }
+          if (session.status === "active") navigate(`/chat/${session.id}`);
+          else if (session.status === "awaiting_card_consent") setWaitingSession(session);
         })
         .catch(() => {});
     };
-
     poll();
     const timer = setInterval(poll, 2500);
     return () => clearInterval(timer);
@@ -72,11 +69,11 @@ export default function ListenerPage() {
         body: { answers },
       });
       if (res.passed) {
-        setQuizFeedback(`Passed ${res.score}/${res.total}! You can now go live as a listener.`);
+        setQuizFeedback(`Great job (${res.score}/${res.total})! Ab aap Go Live switch ON kar sakte hain. 10 unique good reviews (4★–5★) milne par certificate unlock hoga.`);
         await refreshMe();
         await loadBadge();
       } else {
-        setQuizFeedback(`Scored ${res.score}/${res.total}. All 3 answers are needed — give it another gentle try.`);
+        setQuizFeedback(`Scored ${res.score}/${res.total}. All 3 answers need to be correct — ek baar aur try karein.`);
       }
     } catch (err) {
       setError(err.message);
@@ -85,14 +82,12 @@ export default function ListenerPage() {
     }
   }
 
-  async function toggleLiveMode(nextMode) {
+  async function toggleLiveMode() {
     setBusy(true);
     setError("");
+    const nextMode = user?.liveMode === "ready_to_listen" ? "need_support" : "ready_to_listen";
     try {
-      await apiRequest("/users/live-mode", {
-        method: "PATCH",
-        body: { liveMode: nextMode },
-      });
+      await apiRequest("/users/live-mode", { method: "PATCH", body: { liveMode: nextMode } });
       await refreshMe();
     } catch (err) {
       setError(err.message);
@@ -103,129 +98,178 @@ export default function ListenerPage() {
 
   const isLive = user?.liveMode === "ready_to_listen";
   const onCooldown = user?.cooldownUntil && new Date(user.cooldownUntil) > new Date();
+  const progress = getBadgeProgress(badge);
+  const initial = (user?.anonymousAlias || "L").charAt(0).toUpperCase();
+
+  const totalQuestions = quiz?.questions?.length || 0;
+  const answeredCount = quiz ? quiz.questions.filter((q) => Boolean(answers[q.id])).length : 0;
+  const quizPct = totalQuestions > 0 ? Math.round((answeredCount / totalQuestions) * 100) : 0;
+  const allAnswered = totalQuestions > 0 && answeredCount >= totalQuestions;
 
   return (
-    <div className="home-grid">
-      <div className="card">
-        <h1 style={{ marginTop: 0, color: "var(--primary)", fontSize: "1.45rem" }}>
-          Listener Hub
-        </h1>
-        <p className="muted" style={{ marginTop: 0 }}>
-          Hold calm, non-judgmental space for fellow students — no diagnosing, no unsolicited advice.
-        </p>
-
-        {error && <div className="alert alert-error">{error}</div>}
-        {quizFeedback && (
-          <div className={`alert ${user?.listenerQuizPassedAt ? "alert-success" : "alert-amber"}`}>
-            {quizFeedback}
-          </div>
-        )}
-
-        {onCooldown && (
-          <div className="alert alert-amber">
-            Your listener mode is on cooldown until {new Date(user.cooldownUntil).toLocaleString("en-IN")}. You can still seek support.
-          </div>
-        )}
-
-        {user?.listenerQuizPassedAt ? (
-          <div className="form-grid">
-            <div className="context-card-box" style={{ margin: 0 }}>
-              <strong>Live Status: </strong>
-              {isLive ? "Ready to Listen (matching automatically...)" : "Offline"}
-              {waitingSession && (
-                <p className="muted" style={{ marginBottom: 0 }}>
-                  Matched with <strong>{waitingSession.partnerAlias}</strong> — waiting for them to approve their 2-line context card before chat opens.
-                </p>
-              )}
-            </div>
-
-            <div className="action-row" style={{ marginTop: 0 }}>
-              {!isLive ? (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={busy || onCooldown}
-                  onClick={() => toggleLiveMode("ready_to_listen")}
-                >
-                  Go Live: Ready to Listen
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  disabled={busy}
-                  onClick={() => toggleLiveMode("offline")}
-                >
-                  Go Offline
-                </button>
-              )}
-            </div>
-          </div>
-        ) : (
-          quiz && (
-            <form className="form-grid" onSubmit={submitQuiz}>
-              <p style={{ margin: 0, fontWeight: 600, color: "var(--primary)" }}>
-                Pass this 3-scenario Hinglish Listener Quiz ({quiz.passScore}/{quiz.questions.length} required)
+    <div className="lh-page">
+      <div className="lh-main">
+        <section className="lh-card">
+          <div className="lh-head">
+            <span className="lh-avatar" aria-hidden="true">{initial}</span>
+            <div>
+              <h1>Listener Hub</h1>
+              <p>
+                {user?.listenerQuizPassedAt
+                  ? "Switch online whenever you have 15–20 calm minutes to listen."
+                  : "Complete the quick 3-scenario empathy check to start listening."}
               </p>
-              {quiz.questions.map((q, idx) => (
-                <div key={q.id} className="quiz-item">
-                  <h4>Q{idx + 1}. {q.scenario}</h4>
-                  <div className="quiz-options">
-                    {q.options.map((opt) => (
-                      <label
-                        key={opt.id}
-                        className={`quiz-option ${answers[q.id] === opt.id ? "selected" : ""}`}
-                      >
-                        <input
-                          type="radio"
-                          name={q.id}
-                          checked={answers[q.id] === opt.id}
-                          onChange={() => setAnswers((prev) => ({ ...prev, [q.id]: opt.id }))}
-                        />
-                        <span>{opt.text}</span>
-                      </label>
-                    ))}
+            </div>
+          </div>
+
+          {error && <div className="lh-alert lh-alert-error" role="alert">{error}</div>}
+          {quizFeedback && (
+            <div className={`lh-alert ${user?.listenerQuizPassedAt ? "lh-alert-success" : "lh-alert-amber"}`} role="status">
+              {quizFeedback}
+            </div>
+          )}
+          {onCooldown && (
+            <div className="lh-alert lh-alert-amber">
+              Listener mode is resting until {new Date(user.cooldownUntil).toLocaleString("en-IN")}.
+            </div>
+          )}
+
+          {user?.listenerQuizPassedAt ? (
+            <div className="lh-toggle-row">
+              <div>
+                <strong>{isLive ? "Ready to Listen & Available" : "Need Support"}</strong>
+                <span>
+                  {waitingSession
+                    ? `Matched with ${waitingSession.partnerAlias} — waiting for them to confirm their card.`
+                    : isLive
+                      ? "Listening queue active — chat opens automatically once matched."
+                      : "OFF: Need Support · ON: Ready to Listen."}
+                </span>
+              </div>
+              <button
+                type="button"
+                aria-label="Toggle Listener Availability"
+                disabled={busy || onCooldown}
+                className={`lh-switch ${isLive ? "on" : ""}`}
+                onClick={toggleLiveMode}
+              >
+                <span className="lh-switch-knob" />
+              </button>
+            </div>
+          ) : (
+            quiz && (
+              <form className="lh-quiz-form" onSubmit={submitQuiz}>
+                <div>
+                  <div className="lh-quiz-meta">
+                    <span>Click any answer card below</span>
+                    <span className={`lh-quiz-pill ${allAnswered ? "ready" : ""}`}>
+                      {answeredCount}/{totalQuestions} answered
+                    </span>
+                  </div>
+                  <div className="lh-progress-track" aria-hidden="true">
+                    <div className="lh-progress-fill" style={{ width: `${quizPct}%` }} />
                   </div>
                 </div>
-              ))}
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={busy || Object.keys(answers).length < quiz.questions.length}
-              >
-                {busy ? "Checking..." : "Submit Quiz"}
-              </button>
-            </form>
-          )
-        )}
+
+                {quiz.questions.map((q, idx) => (
+                  <div key={q.id} className="lh-q-card">
+                    <div className="lh-q-head">
+                      <span className="lh-q-tag">Q{idx + 1}</span>
+                      <h4 id={`lh-q-${q.id}`} className="lh-q-title">{q.scenario}</h4>
+                    </div>
+                    <div className="lh-options" role="radiogroup" aria-labelledby={`lh-q-${q.id}`}>
+                      {q.options.map((opt) => {
+                        const isSelected = answers[q.id] === opt.id;
+                        return (
+                          <label key={opt.id} className={`lh-opt ${isSelected ? "selected" : ""}`}>
+                            <input
+                              className="lh-radio-input"
+                              type="radio"
+                              name={q.id}
+                              value={opt.id}
+                              checked={isSelected}
+                              onChange={() => setAnswers((prev) => ({ ...prev, [q.id]: opt.id }))}
+                            />
+                            <span className="lh-opt-text">{opt.text}</span>
+                            <span className="lh-opt-check" aria-hidden="true">
+                              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
+                                <polyline points="20 6 9 17 4 12" />
+                              </svg>
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+
+                <button
+                  type="submit"
+                  className="lh-submit"
+                  disabled={busy || !allAnswered}
+                >
+                  {busy
+                    ? "Checking..."
+                    : allAnswered
+                      ? "Submit Empathy Quiz"
+                      : `Select all ${totalQuestions} answers (${answeredCount}/${totalQuestions})`}
+                </button>
+              </form>
+            )
+          )}
+        </section>
+
+        <section className="lh-card">
+          <span className="lh-tag">Listener Academy</span>
+          <h2 className="lh-academy-title">Active listening essentials</h2>
+          <div className="lh-academy-grid">
+            {ACADEMY_TIPS.map((tip) => (
+              <div key={tip.title} className="lh-academy-item">
+                <strong>{tip.title}</strong>
+                <span>{tip.body}</span>
+              </div>
+            ))}
+          </div>
+        </section>
       </div>
 
-      {badge && (
-        <div className="badge-card">
-          <h2 style={{ marginTop: 0, color: "var(--primary)", fontSize: "1.2rem" }}>
-            {badge.tier} — {badge.anonymousAlias}
-          </h2>
-          <div className="badge-stats">
-            <div>
-              <div className="stat-value">{badge.verifiedListeningMinutes}</div>
-              <div className="stat-label">Verified Minutes</div>
-            </div>
-            <div>
-              <div className="stat-value">{badge.completedListenerChats}</div>
-              <div className="stat-label">Completed Chats</div>
-            </div>
-          </div>
-          <p className="muted" style={{ fontSize: "0.82rem" }}>{badge.disclaimer}</p>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={!badge.quizPassed}
-            onClick={() => downloadBadgeSvg(badge)}
-          >
-            Download Badge (SVG)
-          </button>
+      <aside className="lh-card lh-side">
+        <span className="lh-tag">Verified Recognition</span>
+        <h2>{progress.earned ? progress.tierName : "No badge earned yet"}</h2>
+        <p className="lh-side-sub">
+          {progress.positiveUsers}/10 good reviews ({progress.minStars}★+) · {progress.chats} chats
+        </p>
+
+        <div className="lh-progress-track">
+          <div className="lh-progress-fill" style={{ width: `${progress.pct}%` }} />
         </div>
-      )}
+        <p className="lh-side-next">{progress.nextLabel}</p>
+
+        <div className="lh-tier-list">
+          {progress.tiers.map((t) => (
+            <div key={t.id} className={`lh-tier-row ${t.unlocked ? "unlocked" : ""}`}>
+              <div>
+                <strong>{t.title}</strong>
+                <small>{t.req}</small>
+              </div>
+              <span className="lh-tier-pill">{t.unlocked ? "Unlocked" : "Locked"}</span>
+            </div>
+          ))}
+        </div>
+
+        {progress.earned ? (
+          <>
+            <p className="lh-disclaimer">{badge?.disclaimer}</p>
+            <button type="button" className="lh-submit" onClick={() => downloadBadgeSvg(badge)}>
+              Download Badge (SVG)
+            </button>
+          </>
+        ) : (
+          <div className="lh-alert lh-alert-amber">
+            Passing the quiz unlocks <strong>Go Live</strong> only. Certificates unlock after <strong>10 unique good reviews (4★–5★)</strong>, then 20+ and 50+.
+          </div>
+        )}
+      </aside>
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { SafetyEvent } from "../models/SafetyEvent.js";
 import { User } from "../models/User.js";
 import { hashOpaqueId } from "./cryptoService.js";
 import * as messageRepo from "../repositories/messageRepo.js";
+import { getUniqueGoodListenerReviewCount } from "./reviewService.js";
 
 const REPORT_REASONS = [
   "unsolicited_advice",
@@ -12,6 +13,10 @@ const REPORT_REASONS = [
   "harassment",
   "other",
 ];
+
+// Change GOOD_REVIEW_MIN_STARS to 5 if you want strictly 5-star reviews only
+const GOOD_REVIEW_MIN_STARS = 4;
+const CERTIFICATE_MILESTONES = [10, 20, 50];
 
 const GROUNDING_MESSAGE =
   "Aaj khul kar baat karne ke liye shukriya — ek minute pause lo, gehri saans lo, ya paani piyo.";
@@ -26,6 +31,36 @@ function httpError(statusCode, message, extra = {}) {
 function getIdString(field) {
   if (!field) return null;
   return field._id ? field._id.toString() : field.toString();
+}
+
+async function getUniqueGoodReviewCount(listenerId) {
+  return getUniqueGoodListenerReviewCount(listenerId);
+}
+
+function getMilestoneMeta(positiveReviewUsers) {
+  const unlockedMilestones = CERTIFICATE_MILESTONES.filter(
+    (m) => positiveReviewUsers >= m
+  );
+  const certificateMilestone =
+    unlockedMilestones.length > 0
+      ? unlockedMilestones[unlockedMilestones.length - 1]
+      : 0;
+  const nextMilestone =
+    CERTIFICATE_MILESTONES.find((m) => positiveReviewUsers < m) || null;
+
+  return {
+    positiveReviewUsers,
+    goodReviewMinStars: GOOD_REVIEW_MIN_STARS,
+    milestones: CERTIFICATE_MILESTONES,
+    unlockedMilestones,
+    certificateMilestone,
+    certificateUnlocked: certificateMilestone >= CERTIFICATE_MILESTONES[0],
+    nextMilestone,
+    certificateHeadline:
+      certificateMilestone > 0
+        ? `${certificateMilestone}+ users ki madad ki`
+        : null,
+  };
 }
 
 export async function endAndWipeSession({
@@ -63,7 +98,6 @@ export async function endAndWipeSession({
         status: "ended",
         endReason: safeReason,
         endedAt: now,
-        messagesWipedAt: now,
         draftContextCard: null,
       },
     },
@@ -74,9 +108,8 @@ export async function endAndWipeSession({
     return { alreadyEnded: true, wipedCount: 0, groundingMessage: GROUNDING_MESSAGE };
   }
 
-  const wipedCount = await messageRepo.wipeSessionMessages(sessionId);
+  const wipedCount = 0; // Option B: persistent chat history
 
-  // Credit verified listening hours only on genuine peer chats lasting >= 30s
   if (
     ended.mode === "peer_match" &&
     ended.listenerId &&
@@ -108,12 +141,28 @@ export async function endAndWipeSession({
   };
 }
 
-export async function submitStressFeedback({ sessionId, userId, stressAfter }) {
+export async function submitStressFeedback({
+  sessionId,
+  userId,
+  stressAfter,
+  listenerRating = null,
+}) {
   if (!mongoose.isValidObjectId(sessionId)) {
     throw httpError(400, "Valid sessionId is required.");
   }
   if (!Number.isInteger(stressAfter) || stressAfter < 1 || stressAfter > 5) {
     throw httpError(400, "stressAfter must be an integer between 1 and 5.");
+  }
+
+  const parsedRating =
+    listenerRating === undefined || listenerRating === null || listenerRating === ""
+      ? null
+      : Number(listenerRating);
+  if (
+    parsedRating !== null &&
+    (!Number.isInteger(parsedRating) || parsedRating < 1 || parsedRating > 5)
+  ) {
+    throw httpError(400, "listenerRating must be an integer between 1 and 5.");
   }
 
   const updated = await ChatSession.findOneAndUpdate(
@@ -134,7 +183,54 @@ export async function submitStressFeedback({ sessionId, userId, stressAfter }) {
     );
   }
 
-  // Soft voluntary nudge after 2 help sessions (never forced)
+  let listenerRatingSaved = null;
+  let listenerRatingAvg = null;
+  let listenerPositiveReviewUsers = null;
+  let listenerCertificateMilestone = null;
+
+  if (parsedRating !== null && updated.mode === "peer_match" && updated.listenerId) {
+    await ChatSession.updateOne(
+      { _id: updated._id },
+      { $set: { listenerRating: parsedRating } }
+    );
+
+    const agg = await ChatSession.aggregate([
+      {
+        $match: {
+          listenerId: updated.listenerId,
+          listenerRating: { $gte: 1, $lte: 5 },
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          count: { $sum: 1 },
+          sum: { $sum: "$listenerRating" },
+          avg: { $avg: "$listenerRating" },
+        },
+      },
+    ]);
+
+    const stats = agg[0];
+    if (stats && stats.count > 0) {
+      listenerRatingAvg = Number(stats.avg.toFixed(1));
+      await User.updateOne(
+        { _id: updated.listenerId },
+        {
+          $set: {
+            ratingSum: stats.sum,
+            ratingCount: stats.count,
+            ratingAvg: listenerRatingAvg,
+          },
+        }
+      );
+      listenerRatingSaved = parsedRating;
+    }
+
+    listenerPositiveReviewUsers = await getUniqueGoodReviewCount(updated.listenerId);
+    listenerCertificateMilestone = getMilestoneMeta(listenerPositiveReviewUsers).certificateMilestone;
+  }
+
   const totalSeekSessions = await ChatSession.countDocuments({
     seekerId: userId,
     status: "ended",
@@ -145,6 +241,10 @@ export async function submitStressFeedback({ sessionId, userId, stressAfter }) {
     stressBefore: updated.stressBefore,
     stressAfter: updated.stressAfter,
     stressDelta: updated.stressBefore - updated.stressAfter,
+    listenerRatingSaved,
+    listenerRatingAvg,
+    listenerPositiveReviewUsers,
+    listenerCertificateMilestone,
     softListenerNudge:
       totalSeekSessions >= 2 && totalSeekSessions % 2 === 0
         ? "Kal kisi ki 10 min sunna chahoge? (Optional)"
@@ -319,21 +419,33 @@ export async function getImpactStats() {
 
 export async function getListenerBadge(userId) {
   const user = await User.findById(userId).select(
-    "anonymousAlias listenerQuizPassedAt completedListenerChats isTrustedListener verifiedListeningMinutes"
+    "anonymousAlias avatarId bio listenerQuizPassedAt completedListenerChats isTrustedListener verifiedListeningMinutes ratingAvg ratingCount"
   );
   if (!user) throw httpError(404, "User not found.");
+
+  const positiveReviewUsers = await getUniqueGoodReviewCount(user._id);
+  const milestoneMeta = getMilestoneMeta(positiveReviewUsers);
+
   return {
     anonymousAlias: user.anonymousAlias,
+    avatarId: user.avatarId || "minimal_default",
+    bio: user.bio || "",
     quizPassed: Boolean(user.listenerQuizPassedAt),
     completedListenerChats: user.completedListenerChats,
     verifiedListeningMinutes: user.verifiedListeningMinutes,
+    ratingAvg:
+      user.ratingCount > 0 && user.ratingAvg != null
+        ? Number(user.ratingAvg.toFixed(1))
+        : null,
+    ratingCount: user.ratingCount || 0,
+    ...milestoneMeta,
     tier:
-      user.completedListenerChats >= 3 || user.isTrustedListener
-        ? "Experienced Peer Listener"
+      milestoneMeta.certificateMilestone > 0
+        ? `${milestoneMeta.certificateMilestone}+ Users Helped`
         : user.listenerQuizPassedAt
-          ? "Verified Peer Listener"
+          ? "Quiz-Ready Listener"
           : "Quiz Pending",
     disclaimer:
-      "App-verified non-clinical peer listening hours (not a clinical or government certification).",
+      "App-verified non-clinical peer support record based on unique user reviews (not a clinical or government certification).",
   };
 }

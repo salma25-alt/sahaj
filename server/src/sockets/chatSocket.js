@@ -7,6 +7,7 @@ import { User } from "../models/User.js";
 import { HELPLINE_RESOURCES } from "../constants/domain.js";
 import { runFastPreFilter, checkSafetyTiers } from "../services/preFilterService.js";
 import { hashOpaqueId } from "../services/cryptoService.js";
+import { isResumablePeerSession } from "../services/reviewService.js";
 import * as messageRepo from "../repositories/messageRepo.js";
 import * as shadowModService from "../services/shadowModService.js";
 import * as lifecycleService from "../services/sessionLifecycleService.js";
@@ -18,6 +19,10 @@ const shadowInFlight = new Set();
 
 function roomName(sessionId) {
   return `session:${sessionId}`;
+}
+
+function userRoomName(userId) {
+  return `user:${userId}`;
 }
 
 function getIdString(field) {
@@ -41,6 +46,56 @@ export function notifySessionEnded(sessionId, payload) {
   if (ioInstance) {
     ioInstance.to(roomName(sessionId)).emit("session:ended", payload);
   }
+  void ChatSession.findById(sessionId)
+    .select("seekerId listenerId")
+    .lean()
+    .then((s) => {
+      if (!s || !ioInstance) return;
+      const seekerId = getIdString(s.seekerId);
+      const listenerId = getIdString(s.listenerId);
+      if (seekerId) ioInstance.to(userRoomName(seekerId)).emit("inbox:updated", { sessionId });
+      if (listenerId) ioInstance.to(userRoomName(listenerId)).emit("inbox:updated", { sessionId });
+    })
+    .catch(() => {});
+}
+
+export async function notifySupportRequest(sessionId, eventType = "matched") {
+  if (!ioInstance || !mongoose.isValidObjectId(sessionId)) return;
+  try {
+    const session = await ChatSession.findById(sessionId)
+      .populate("seekerId", "anonymousAlias avatarId")
+      .populate("listenerId", "anonymousAlias avatarId")
+      .lean();
+    if (!session || !session.listenerId || !session.seekerId) return;
+
+    const seekerId = getIdString(session.seekerId);
+    const listenerId = getIdString(session.listenerId);
+    const card = session.sharedContextCard || session.draftContextCard || null;
+
+    if (seekerId) {
+      ioInstance.to(userRoomName(seekerId)).emit("inbox:updated", { sessionId: String(sessionId) });
+    }
+    if (listenerId) {
+      ioInstance.to(userRoomName(listenerId)).emit("inbox:support_request", {
+        eventType,
+        sessionId: String(sessionId),
+        senderId: seekerId,
+        senderAlias: session.seekerId.anonymousAlias || "Anonymous peer",
+        senderAvatarId: session.seekerId.avatarId || "minimal_default",
+        senderRole: "seeker",
+        status: session.status,
+        topic: card?.topic || "general_vent",
+        safeSummary:
+          session.status === "active" &&
+          session.sharedContextCard?.sharedType !== "fresh_start"
+            ? session.sharedContextCard?.safeSummary || ""
+            : "",
+        createdAt: new Date().toISOString(),
+      });
+    }
+  } catch {
+    // Non-blocking notification
+  }
 }
 
 function resetIdleTimer(sessionId) {
@@ -60,58 +115,8 @@ function resetIdleTimer(sessionId) {
   idleTimers.set(id, timer);
 }
 
-function armSessionTimers(sessionId, expiresAt) {
-  const id = String(sessionId);
-  const existing = sessionTimers.get(id) || [];
-  existing.forEach((t) => clearTimeout(t));
-
-  const timers = [];
-  const msRemaining = new Date(expiresAt).getTime() - Date.now();
-  if (msRemaining <= 0) {
-    void lifecycleService
-      .endAndWipeSession({ sessionId: id, reason: "timer_expired" })
-      .then((res) => {
-        if (!res.alreadyEnded) notifySessionEnded(id, res);
-      });
-    return;
-  }
-
-  const softWarnDelay = msRemaining - 5 * 60 * 1000;
-  if (softWarnDelay > 0) {
-    timers.push(
-      setTimeout(() => {
-        ioInstance?.to(roomName(id)).emit("session:soft_warning", {
-          minutesLeft: 5,
-          message: "5 min bache hain, koi baat adhuri ho toh wrap up kar lo.",
-        });
-      }, softWarnDelay)
-    );
-  }
-
-  const extendOfferDelay = msRemaining - 2 * 60 * 1000;
-  if (extendOfferDelay > 0) {
-    timers.push(
-      setTimeout(() => {
-        ioInstance?.to(roomName(id)).emit("session:extension_offer", {
-          minutesToAdd: 10,
-          message: "+10 min aur? (Dono agree karein toh hi extend hoga)",
-        });
-      }, extendOfferDelay)
-    );
-  }
-
-  timers.push(
-    setTimeout(() => {
-      void lifecycleService
-        .endAndWipeSession({ sessionId: id, reason: "timer_expired" })
-        .then((res) => {
-          if (!res.alreadyEnded) notifySessionEnded(id, res);
-        });
-    }, msRemaining)
-  );
-
-  sessionTimers.set(id, timers);
-}
+// Auto-expire disabled: conversations have no time limit and can be resumed anytime.
+function armSessionTimers() {}
 
 async function runShadowCheckIfReady(sessionId) {
   const id = String(sessionId);
@@ -173,10 +178,10 @@ async function runShadowCheckIfReady(sessionId) {
   }
 }
 
-async function verifyActiveParticipant(sessionId, userId) {
+async function verifyChatParticipant(sessionId, userId) {
   if (!mongoose.isValidObjectId(sessionId)) return null;
   const session = await ChatSession.findById(sessionId);
-  if (!session || session.status !== "active") return null;
+  if (!session || !isResumablePeerSession(session)) return null;
   const isParticipant =
     getIdString(session.seekerId) === userId ||
     getIdString(session.listenerId) === userId;
@@ -203,11 +208,12 @@ export function attachChatSocket(httpServer) {
       if (payload.purpose !== "access" || !payload.sub) {
         return next(new Error("INVALID_TOKEN"));
       }
-      const user = await User.findById(payload.sub).select("anonymousAlias");
+      const user = await User.findById(payload.sub).select("anonymousAlias avatarId");
       if (!user) return next(new Error("USER_NOT_FOUND"));
 
       socket.data.userId = user._id.toString();
       socket.data.alias = user.anonymousAlias;
+      socket.data.avatarId = user.avatarId || "minimal_default";
       next();
     } catch {
       next(new Error("INVALID_TOKEN"));
@@ -215,34 +221,68 @@ export function attachChatSocket(httpServer) {
   });
 
   ioInstance.on("connection", (socket) => {
-    const { userId, alias } = socket.data;
+    const { userId, alias, avatarId } = socket.data;
+    void socket.join(userRoomName(userId));
 
     socket.on("session:join", async ({ sessionId } = {}, ack) => {
       try {
-        const session = await verifyActiveParticipant(sessionId, userId);
+        const session = await verifyChatParticipant(sessionId, userId);
         if (!session) {
-          return ack?.({ ok: false, error: "Active session not found." });
+          return ack?.({ ok: false, error: "Conversation not available." });
         }
 
         await socket.join(roomName(sessionId));
-        await User.updateOne(
-          { _id: userId },
-          { $set: { isOnline: true, lastSeenAt: new Date() } }
-        );
+        const isSeeker = getIdString(session.seekerId) === userId;
+        const partnerId = isSeeker ? session.listenerId : session.seekerId;
 
-        const messages = await messageRepo.findMessagesForSession(sessionId);
-        armSessionTimers(sessionId, session.expiresAt);
+        const [, , partnerDoc, messages] = await Promise.all([
+          User.updateOne(
+            { _id: userId },
+            { $set: { isOnline: true, lastSeenAt: new Date() } }
+          ),
+          ChatSession.updateOne(
+            { _id: session._id },
+            {
+              $set: isSeeker
+                ? { seekerLastReadAt: new Date() }
+                : { listenerLastReadAt: new Date() },
+            }
+          ),
+          partnerId
+            ? User.findById(partnerId)
+                .select("anonymousAlias avatarId isOnline liveMode ratingAvg ratingCount")
+                .lean()
+            : Promise.resolve(null),
+          messageRepo.findMessagesForSession(sessionId),
+        ]);
+
+        armSessionTimers(sessionId);
         resetIdleTimer(sessionId);
 
         ack?.({
           ok: true,
           sessionId,
-          role: getIdString(session.seekerId) === userId ? "seeker" : "listener",
+          role: isSeeker ? "seeker" : "listener",
+          status: session.status,
+          canSend: true,
           sharedContextCard: session.sharedContextCard,
-          expiresAt: session.expiresAt,
-          extendedOnce: session.extendedOnce,
+          partner: partnerDoc
+            ? {
+                id: partnerDoc._id.toString(),
+                alias: partnerDoc.anonymousAlias || "Anonymous peer",
+                avatarId: partnerDoc.avatarId || "minimal_default",
+                isOnline: Boolean(partnerDoc.isOnline),
+                liveMode: partnerDoc.liveMode || "offline",
+                ratingAvg:
+                  partnerDoc.ratingCount > 0 && partnerDoc.ratingAvg != null
+                    ? Number(partnerDoc.ratingAvg.toFixed(1))
+                    : null,
+                ratingCount: partnerDoc.ratingCount || 0,
+              }
+            : null,
           messages: messages.map((m) => ({
             id: m._id.toString(),
+            senderId: getIdString(m.senderId) || null,
             senderAlias: m.senderAlias,
             text: m.text,
             retracted: m.retracted,
@@ -265,12 +305,11 @@ export function attachChatSocket(httpServer) {
 
     socket.on("chat:message", async ({ sessionId, text } = {}, ack) => {
       try {
-        const session = await verifyActiveParticipant(sessionId, userId);
+        const session = await verifyChatParticipant(sessionId, userId);
         if (!session) {
-          return ack?.({ ok: false, error: "Session is not active." });
+          return ack?.({ ok: false, error: "This conversation cannot accept new messages." });
         }
 
-        // Crisis gate runs FIRST so urgent help never gets masked as PII error
         const safety = checkSafetyTiers(text);
         if (safety.tier === "red") {
           await SafetyEvent.create({
@@ -335,8 +374,23 @@ export function attachChatSocket(httpServer) {
           text: filtered.cleanText,
         });
 
+        const isSeeker = getIdString(session.seekerId) === userId;
+        const recipientId = isSeeker
+          ? getIdString(session.listenerId)
+          : getIdString(session.seekerId);
+
+        await ChatSession.updateOne(
+          { _id: session._id },
+          {
+            $set: isSeeker
+              ? { seekerLastReadAt: saved.createdAt }
+              : { listenerLastReadAt: saved.createdAt },
+          }
+        );
+
         const msgPayload = {
           id: saved._id.toString(),
+          senderId: userId,
           senderAlias: saved.senderAlias,
           text: saved.text,
           retracted: false,
@@ -345,9 +399,28 @@ export function attachChatSocket(httpServer) {
 
         resetIdleTimer(sessionId);
         ioInstance.to(roomName(sessionId)).emit("chat:message", msgPayload);
-        ack?.({ ok: true, message: msgPayload });
 
-        // Async Smart Path (non-blocking)
+        if (recipientId) {
+          const card = session.sharedContextCard || session.draftContextCard || null;
+          ioInstance.to(userRoomName(recipientId)).emit("inbox:new_message", {
+            sessionId: session._id.toString(),
+            messageId: msgPayload.id,
+            senderId: userId,
+            senderAlias: alias,
+            senderAvatarId: avatarId,
+            senderRole: isSeeker ? "seeker" : "listener",
+            topic: card?.topic || "general_vent",
+            status: session.status,
+            text: msgPayload.text,
+            createdAt: msgPayload.createdAt,
+          });
+        }
+
+        ioInstance.to(userRoomName(userId)).emit("inbox:updated", {
+          sessionId: session._id.toString(),
+        });
+
+        ack?.({ ok: true, message: msgPayload });
         void runShadowCheckIfReady(sessionId);
       } catch (err) {
         ack?.({ ok: false, error: err.message });
@@ -356,63 +429,14 @@ export function attachChatSocket(httpServer) {
 
     socket.on("chat:request_icebreaker", async ({ sessionId } = {}, ack) => {
       try {
-        const session = await verifyActiveParticipant(sessionId, userId);
-        if (!session) return ack?.({ ok: false, error: "Session not active." });
+        const session = await verifyChatParticipant(sessionId, userId);
+        if (!session) return ack?.({ ok: false, error: "Chat not available." });
         const prompt = await shadowModService.generateIcebreaker(
           session.sharedContextCard
         );
         resetIdleTimer(sessionId);
         ioInstance.to(roomName(sessionId)).emit("chat:icebreaker", { prompt });
         ack?.({ ok: true, prompt });
-      } catch (err) {
-        ack?.({ ok: false, error: err.message });
-      }
-    });
-
-    socket.on("session:request_extension", async ({ sessionId } = {}, ack) => {
-      try {
-        const session = await verifyActiveParticipant(sessionId, userId);
-        if (!session) return ack?.({ ok: false, error: "Session not active." });
-        if (session.extendedOnce) {
-          return ack?.({ ok: false, error: "Session was already extended once." });
-        }
-
-        const updated = await ChatSession.findOneAndUpdate(
-          { _id: sessionId, status: "active", extendedOnce: false },
-          {
-            $addToSet: { extensionAcceptedBy: userId },
-            $set: { extensionRequestedBy: session.extensionRequestedBy || userId },
-          },
-          { returnDocument: "after" }
-        );
-        if (!updated) {
-          return ack?.({ ok: false, error: "Cannot extend session right now." });
-        }
-
-        if (updated.extensionAcceptedBy.length >= 2) {
-          const newExpiresAt = new Date(
-            updated.expiresAt.getTime() + 10 * 60 * 1000
-          );
-          const finalized = await ChatSession.findOneAndUpdate(
-            { _id: sessionId, status: "active", extendedOnce: false },
-            { $set: { extendedOnce: true, expiresAt: newExpiresAt } },
-            { returnDocument: "after" }
-          );
-          if (finalized) {
-            armSessionTimers(sessionId, finalized.expiresAt);
-            ioInstance.to(roomName(sessionId)).emit("session:extended", {
-              expiresAt: finalized.expiresAt,
-              addedMinutes: 10,
-            });
-            return ack?.({ ok: true, extended: true, expiresAt: finalized.expiresAt });
-          }
-        }
-
-        socket.to(roomName(sessionId)).emit("session:extension_requested", {
-          byAlias: alias,
-          message: `${alias} ne +10 min extend karne ka option select kiya hai.`,
-        });
-        ack?.({ ok: true, extended: false, waitingForPartner: true });
       } catch (err) {
         ack?.({ ok: false, error: err.message });
       }

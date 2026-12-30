@@ -1,0 +1,445 @@
+@keyframes fltRise {
+  from { opacity: 0; transform: translate(-50%, calc(-50% + 12px)) scale(0.97); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+@keyframes fltDropIn {
+  from { opacity: 0; transform: translateY(-6px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes fltFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+
+@keyframes fltPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.18); opacity: 0.72; }
+}
+
+/* ---------- Top-Right Flying Envelope ---------- */
+.flt-env-anchor {
+  position: fixed;
+  top: 74px;
+  right: 20px;
+  z-index: 950;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.flt-env-btn {
+  position: relative;
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--primary, #244b3c) 28%, var(--border, #d8e2dc));
+  background: color-mix(in srgb, var(--bg-surface, #ffffff) 96%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--primary, #244b3c);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow:
+    0 12px 28px rgba(15, 38, 46, 0.16),
+    0 2px 8px rgba(15, 38, 46, 0.06);
+  animation: fltFloat 3.2s ease-in-out infinite;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.flt-env-btn:hover {
+  animation-play-state: paused;
+  transform: scale(1.06);
+  box-shadow: 0 16px 34px rgba(15, 38, 46, 0.22);
+}
+
+.flt-env-btn.is-alert {
+  border-color: #16a34a;
+  color: #166534;
+  box-shadow:
+    0 12px 30px rgba(22, 163, 74, 0.22),
+    0 0 0 4px rgba(34, 197, 94, 0.12);
+}
+
+.flt-env-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #16a34a;
+  color: #ffffff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  border: 2px solid #ffffff;
+  animation: fltPulse 2s ease-in-out infinite;
+}
+
+/* ---------- Envelope Dropdown ---------- */
+.flt-drop {
+  width: min(332px, calc(100vw - 24px));
+  border-radius: 16px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--bg-surface, #ffffff) 98%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid color-mix(in srgb, var(--primary, #244b3c) 22%, var(--border, #d8e2dc));
+  box-shadow:
+    0 18px 42px rgba(15, 38, 46, 0.18),
+    0 4px 12px rgba(15, 38, 46, 0.06);
+  animation: fltDropIn 0.16s ease-out;
+}
+
+.flt-drop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  background: color-mix(in srgb, var(--primary-soft, #dce8d8) 65%, var(--bg-surface, #ffffff));
+  border-bottom: 1px solid color-mix(in srgb, var(--border, #d8e2dc) 80%, transparent);
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text-main, #183247);
+}
+
+.flt-drop-count {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--primary, #244b3c);
+  background: #ffffff;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--primary, #244b3c) 18%, var(--border, #d8e2dc));
+}
+
+.flt-drop-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.flt-drop-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 14px;
+  border: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--border, #d8e2dc) 65%, transparent);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.flt-drop-item:last-child {
+  border-bottom: none;
+}
+
+.flt-drop-item:hover {
+  background: color-mix(in srgb, var(--primary-soft, #dce8d8) 45%, var(--bg-surface, #ffffff));
+}
+
+.flt-drop-avatar {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+}
+
+.flt-dot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #22c55e;
+  border: 2px solid #ffffff;
+}
+
+.flt-dot.offline {
+  background: #94a3b8;
+}
+
+.flt-drop-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.flt-drop-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.flt-drop-top strong {
+  font-size: 0.89rem;
+  font-weight: 700;
+  color: var(--text-main, #183247);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.flt-drop-preview {
+  font-size: 0.77rem;
+  color: var(--text-soft, #546e7a);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.flt-drop-topic {
+  font-size: 0.69rem;
+  font-weight: 600;
+  color: var(--primary, #244b3c);
+}
+
+/* ---------- Centered Live Popup (New message / Support request) ---------- */
+.flt-dock {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  bottom: auto;
+  z-index: 960;
+  width: min(440px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--bg-surface, #ffffff) 98%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1.5px solid color-mix(in srgb, #16a34a 52%, var(--primary, #244b3c));
+  box-shadow:
+    0 20px 48px rgba(16, 62, 52, 0.22),
+    0 0 0 4px rgba(34, 197, 94, 0.12);
+  animation: fltRise 0.22s ease-out;
+}
+
+.flt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 13px;
+  background: color-mix(in srgb, var(--primary-soft, #dce8d8) 68%, var(--bg-surface, #ffffff));
+  border-bottom: 1px solid color-mix(in srgb, var(--border, #d8e2dc) 80%, transparent);
+}
+
+.flt-id {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.flt-avatar-wrap {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+}
+
+.flt-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.flt-name-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.flt-name-line strong {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text-main, #183247);
+}
+
+.flt-badge {
+  flex-shrink: 0;
+  padding: 1.5px 7px;
+  border-radius: 999px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  background: #dcfce7;
+  color: #166534;
+}
+
+.flt-badge.unread {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.flt-badge.soft {
+  background: color-mix(in srgb, var(--primary, #244b3c) 13%, #ffffff);
+  color: var(--primary, #244b3c);
+}
+
+.flt-sub {
+  font-size: 0.72rem;
+  color: var(--text-soft, #546e7a);
+}
+
+.flt-head-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.flt-icon-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-soft, #546e7a);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.flt-icon-btn:hover {
+  background: color-mix(in srgb, var(--primary, #244b3c) 12%, transparent);
+  color: var(--primary, #244b3c);
+}
+
+.flt-body {
+  padding: 10px 12px 8px;
+}
+
+.flt-bubble {
+  margin: 0;
+  padding: 8px 11px;
+  border-radius: 13px 13px 13px 4px;
+  background: var(--bg-subtle, #f2f7f5);
+  border: 1px solid color-mix(in srgb, var(--border, #d8e2dc) 80%, transparent);
+  font-size: 0.84rem;
+  line-height: 1.4;
+  color: var(--text-main, #183247);
+  max-height: 82px;
+  overflow-y: auto;
+}
+
+.flt-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px 10px;
+  border-top: 1px solid color-mix(in srgb, var(--border, #d8e2dc) 70%, transparent);
+  background: var(--bg-surface, #ffffff);
+}
+
+.flt-form {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.flt-input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-strong, #c5d7dc);
+  background: var(--bg-subtle, #f7fafb);
+  color: var(--text-main, #183247);
+  font-size: 0.84rem;
+  font-family: inherit;
+  outline: none;
+}
+
+.flt-input:focus {
+  background: #ffffff;
+  border-color: var(--primary, #244b3c);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary, #244b3c) 14%, transparent);
+}
+
+.flt-send-btn {
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: var(--primary, #244b3c);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.flt-send-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.flt-note {
+  font-size: 0.72rem;
+  padding-left: 6px;
+}
+
+.flt-note.ok { color: #166534; font-weight: 600; }
+.flt-note.err { color: #b91c1c; font-weight: 600; }
+
+.flt-pending-actions {
+  display: flex;
+  gap: 8px;
+  padding: 4px 10px 11px;
+}
+
+.flt-btn-primary,
+.flt-btn-ghost {
+  flex: 1;
+  height: 34px;
+  border-radius: 999px;
+  font-size: 0.79rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.flt-btn-primary {
+  border: none;
+  background: var(--primary, #244b3c);
+  color: #ffffff;
+}
+
+.flt-btn-ghost {
+  border: 1px solid var(--border-strong, #c5d7dc);
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-main, #183247);
+}
+
+@media (max-width: 520px) {
+  .flt-env-anchor {
+    top: 66px;
+    right: 12px;
+  }
+
+  .flt-env-btn {
+    width: 46px;
+    height: 46px;
+  }
+}
